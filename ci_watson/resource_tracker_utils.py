@@ -236,7 +236,6 @@ def plot_benchmarks_per_tst(csv_input, savefig=""):
         import numpy as np
         from astropy import units as u
         from astropy.table import QTable
-        from astropy.visualization import quantity_support
     except ImportError:
         raise ImportError("Install astropy and matplotlib to use this function") from None
 
@@ -245,31 +244,34 @@ def plot_benchmarks_per_tst(csv_input, savefig=""):
     else:
         tbl = csv_input
 
-    # TODO: How to visualize this also?
-    #passed = tbl["passed"].data
-
+    passed = tbl["passed"].data
+    mcolor = ["g" if p else "r" for p in passed]
     peakmem = tbl["peakmem"].to(u.GB)
     runtime = tbl["time"]
     xticks = np.arange(runtime.size)
     xlabels = tbl["jwst"]  # jwst, stpipe, test_date
-    plot_title = f"{tbl.meta['classname']}, {tbl.meta['testname']}"
+    plot_title = f"{tbl.meta['classname']}::{tbl.meta['testname']}"
 
     if savefig:
         plt.ioff()
     else:
         plt.ion()
 
-    quantity_support()
-    fig, axes = plt.subplots(2, 1, sharex=True)
+    fig = plt.figure()
+    gs = fig.add_gridspec(2, hspace=0)
+    axes = gs.subplots(sharex=True)
 
     ax0 = axes[0]
-    ax0.plot(peakmem, c="k", marker="o", ls="")
+    ax0.scatter(xticks, peakmem.value, c=mcolor, marker="o")
     ax0.set_title(plot_title)
+    ax0.set_ylabel(f"mem ({peakmem.unit})")
 
     ax1 = axes[1]
-    ax1.plot(runtime, c="k", marker="o", ls="")
-    ax1.set_xticks(xticks, labels=xlabels)
+    ax1.scatter(xticks, runtime.value, c=mcolor, marker="o")
+    ax1.set_ylabel(f"t ({runtime.unit})")
+    ax1.set_xticks(xticks, labels=xlabels, rotation="vertical")
 
+    plt.tight_layout()
     plt.draw()
     if savefig:
         fig.savefig(savefig)
