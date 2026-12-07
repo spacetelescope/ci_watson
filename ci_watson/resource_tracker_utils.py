@@ -1,7 +1,10 @@
 """Functions for interpreting resource_tracker outputs."""
 
+import glob
 import os
 from collections import defaultdict
+from datetime import datetime, UTC
+from functools import partial, Placeholder
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
@@ -10,7 +13,10 @@ __all__ = [
     "write_benchmarks_per_tst",
     "read_benchmarks_per_tst",
     "plot_benchmarks_per_tst",
+    "plot_benchmarks_per_dir",
 ]
+
+_date_format = "%Y-%m-%dT%H:%M:%S.%f%z"
 
 
 def parse_single_junit_result_xml(source):
@@ -212,7 +218,7 @@ def read_benchmarks_per_tst(csvfile):
     return tbl
 
 
-def plot_benchmarks_per_tst(csv_input, savefig=""):
+def plot_benchmarks_per_tst(csv_input, date_min="", date_max="", savefig=""):
     """
     Visualize benchmark statistics for a single test.
 
@@ -224,6 +230,10 @@ def plot_benchmarks_per_tst(csv_input, savefig=""):
         CSV file for input into or Astropy QTable returned by
         :func:`read_benchmarks_per_tst`.
 
+    date_min, date_max : str
+        Min and max date range (inclusive) to plot in the format of YYYY-MM-DD.
+        If not given, all the data points are shown.
+
     savefig : str
         If provided, generated plot will be saved to the
         given file path and interactive mode is disabled.
@@ -232,6 +242,7 @@ def plot_benchmarks_per_tst(csv_input, savefig=""):
         depends on your terminal settings).
     """
     try:
+        import matplotlib as mpl
         import matplotlib.pyplot as plt
         import numpy as np
         from astropy import units as u
@@ -244,34 +255,97 @@ def plot_benchmarks_per_tst(csv_input, savefig=""):
     else:
         tbl = csv_input
 
-    passed = tbl["passed"].data
+    if date_min:
+        date_min = datetime.strptime(date_min, "%Y-%m-%d").replace(tzinfo=UTC)
+    if date_max:
+        date_max = datetime.strptime(date_max, "%Y-%m-%d").replace(tzinfo=UTC)
+
+    col2date = partial(datetime.strptime, Placeholder, _date_format)
+    date_tst = np.asarray(list(map(col2date, tbl["test_date"])))
+    if date_min and date_max:
+        i = (date_tst >= date_min) & (date_tst <= date_max)
+    elif date_min:
+        i = date_tst >= date_min
+    elif date_max:
+        i = date_tst <= date_max
+    else:
+        i = np.indices(date_tst.shape)
+
+    passed = tbl["passed"].data[i].ravel()
     mcolor = ["g" if p else "r" for p in passed]
-    peakmem = tbl["peakmem"].to(u.GB)
-    runtime = tbl["time"]
-    xticks = np.arange(runtime.size)
-    xlabels = tbl["jwst"]  # jwst, stpipe, test_date
-    plot_title = f"{tbl.meta['classname']}::{tbl.meta['testname']}"
+    peakmem_unit = "MB"
+    peakmem = tbl["peakmem"][i].to_value(peakmem_unit).ravel()
+    runtime = tbl["time"][i].ravel()
+    xticks = date_tst[i].ravel()
+    plot_title = tbl.meta['testname']
+
+    # Uncomment for more verbose option for plot title.
+    # plot_title = f"{tbl.meta['classname']}::{tbl.meta['testname']}"
 
     if savefig:
         plt.ioff()
     else:
         plt.ion()
 
+    mpl.rcParams["axes.formatter.useoffset"] = False
     fig = plt.figure()
     gs = fig.add_gridspec(2, hspace=0)
     axes = gs.subplots(sharex=True)
 
     ax0 = axes[0]
-    ax0.scatter(xticks, peakmem.value, c=mcolor, marker="o")
+    ax0.grid(visible=True, c="k", ls=":")
+    ax0.scatter(xticks, peakmem, c=mcolor, marker="o")
     ax0.set_title(plot_title)
-    ax0.set_ylabel(f"mem ({peakmem.unit})")
+    ax0.set_ylabel(f"mem ({peakmem_unit})")
 
     ax1 = axes[1]
+    ax1.grid(visible=True, c="k", ls=":")
     ax1.scatter(xticks, runtime.value, c=mcolor, marker="o")
     ax1.set_ylabel(f"t ({runtime.unit})")
-    ax1.set_xticks(xticks, labels=xlabels, rotation="vertical")
+    ax1.tick_params(axis="x", rotation=90)
 
     plt.tight_layout()
     plt.draw()
     if savefig:
         fig.savefig(savefig)
+
+
+def plot_benchmarks_per_dir(input_dir, output_dir, date_min="", date_max=""):
+    """
+    Visualize benchmark statistics for all tests in a given directory.
+
+    This function runs :func:`plot_benchmarks_per_tst` multiple times
+    in non-interactive mode. Any existing plots will be silently
+    overwritten.
+
+    .. note:: This needs astropy and matplotlib to be installed.
+
+    Parameters
+    ----------
+    input_dir : str
+        Directory containing CSV files from :func:`write_benchmarks_per_tst`.
+
+    output_dir : str
+        Directory where output plots will be stored. Each plot is a
+        PNG file with the same prefix as input CSV.
+
+    date_min, date_max : str
+        Min and max date range (inclusive) to plot in the format of YYYY-MM-DD.
+        If not given, all the data points are shown.
+
+    Returns
+    -------
+    all_png : list of str
+        List of written files for auditing.
+    """
+    outpath = Path(output_dir)
+    all_csv = sorted(glob.glob(os.path.join(input_dir, "*.csv")))
+    all_png = []
+
+    for csvfile in all_csv:
+        csvpath = Path(csvfile)
+        pngfile = str(outpath / csvpath.stem) + ".png"
+        plot_benchmarks_per_tst(csvfile, date_min=date_min, date_max=date_max, savefig=pngfile)
+        all_png.append(pngfile)
+
+    return all_png
