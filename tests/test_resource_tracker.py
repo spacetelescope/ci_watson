@@ -46,7 +46,7 @@ def test_resource_tracker():
     fake_request = FakeRequest()
     tracker.log(fake_request)
     keys = {log[0] for log in fake_request.node.user_properties}
-    assert keys == {"tracked-time", "tracked-peakmem"}
+    assert keys == {"tracked-name", "tracked-time", "tracked-peakmem"}
 
 
 def test_log():
@@ -55,7 +55,7 @@ def test_log():
     with tracker.track(log=fake_request):
         pass
     keys = {log[0] for log in fake_request.node.user_properties}
-    assert keys == {"tracked-time", "tracked-peakmem"}
+    assert keys == {"tracked-name", "tracked-time", "tracked-peakmem"}
 
 
 @pytest.fixture(scope="module")
@@ -67,11 +67,11 @@ def long_fixture(resource_tracker):
 def test_fixture_log_tracked_resources(log_tracked_resources, long_fixture, request):
     log_tracked_resources()
     keys = {log[0] for log in request.node.user_properties}
-    assert keys == {"tracked-time", "tracked-peakmem"}
+    assert keys == {"tracked-name", "tracked-time", "tracked-peakmem"}
 
 
 def test_fixutre_log_in_test(resource_tracker, request):
     with resource_tracker.track(log=request):
         pass
     keys = {log[0] for log in request.node.user_properties}
-    assert keys == {"tracked-time", "tracked-peakmem"}
+    assert keys == {"tracked-name", "tracked-time", "tracked-peakmem"}
