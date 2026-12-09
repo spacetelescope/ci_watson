@@ -87,7 +87,7 @@ class ResourceTracker:
     def __init__(self):
         self._trackers = [_TrackPeakMemory(), _TrackRuntime()]
 
-    def log(self, request):
+    def log(self, request, name="default"):
         """Log tracked resource usage to the pytest request user properties.
 
         Parameters
@@ -95,10 +95,11 @@ class ResourceTracker:
         request : pytest.FixtureRequest
             Must be a function-scoped pytest request fixture result.
         """
+        request.node.user_properties.append(("tracked-name", name))
         request.node.user_properties.extend(t.log() for t in self._trackers)
 
     @contextmanager
-    def track(self, log=None):
+    def track(self, log=None, name="default"):
         """Context during which resources are tracked.
 
         Parameters
@@ -112,4 +113,4 @@ class ResourceTracker:
                 yield self
         finally:
             if log:
-                self.log(log)
+                self.log(log, name=name)
